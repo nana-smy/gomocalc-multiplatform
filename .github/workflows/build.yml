@@ -65,9 +65,42 @@ jobs:
           args: ${{ matrix.args }}
           tagName: v__VERSION__
           releaseName: 'Gomoku Calculator v__VERSION__'
-          releaseBody: 'Download the asset for your platform. Windows: **-setup.exe** (NSIS) / .msi. macOS: .dmg. Linux: .deb/.rpm/.AppImage. Android (arm64): **_arm64.apk**. iOS: **_ios-simulator.app.zip** (simulator only; installing on a real iPhone requires Apple signing).'
+          releaseBody: 'Pick the asset for your platform. **Windows**: `-setup.exe` (installer) / `.msi`, or `portable-x64.zip` (no install, unzip and run). **macOS**: `.dmg`. **Linux**: `.deb` / `.rpm` / `.AppImage`. **Android (arm64)**: `_arm64.apk`. **iOS**: `_ios-unsigned.ipa` (arm64 device build, unsigned — sign it yourself) and `_ios-simulator.app.zip` (simulator only).'
           releaseDraft: false
           prerelease: false
+
+      - name: Package portable Windows build
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $V = node -p "require('./src-tauri/tauri.conf.json').version"
+          $candidates = @(
+            "src-tauri/target/x86_64-pc-windows-msvc/release/gomocalcoffline.exe",
+            "src-tauri/target/release/gomocalcoffline.exe"
+          )
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) {
+            $exe = Get-ChildItem -Path src-tauri/target -Recurse -Filter *.exe |
+              Where-Object { $_.FullName -match '\\release\\' -and $_.FullName -notmatch '\\build\\' -and $_.FullName -notmatch '\\bundle\\' } |
+              Sort-Object Length -Descending | Select-Object -First 1
+            $exe = $exe.FullName
+          }
+          if (-not $exe) { throw "portable exe not found" }
+          Write-Host "portable exe: $exe"
+          $stage = Join-Path $env:RUNNER_TEMP 'portable'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe (Join-Path $stage 'Gomoku Calculator.exe')
+          $zip = "Gomoku.Calculator_${V}_portable-x64.zip"
+          Compress-Archive -Path (Join-Path $stage 'Gomoku Calculator.exe') -DestinationPath $zip -Force
+          $tag = "v$V"
+          for ($i = 0; $i -lt 6; $i++) {
+            gh release view $tag 2>$null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 20
+          }
+          gh release upload $tag $zip --clobber
 
   # ---------------- Android (arm64 release APK, signed with a fixed key) ----------------
   build-android:
@@ -168,10 +201,10 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-  # ---------------- iOS simulator build (macOS runner only, unsigned) ----------------
+  # ---------------- iOS: simulator app + unsigned arm64 device IPA ----------------
   build-ios:
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
       contents: read
     env:
@@ -200,14 +233,51 @@ jobs:
       - name: Init iOS project
         run: npm run tauri -- ios init --ci --skip-targets-install
 
+      - name: Generate iOS app icons
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check pillow
+          python3 src-tauri/icons/ios/gen_ios_icons.py src-tauri/gen/apple
+
       - name: Build iOS simulator app (unsigned)
         run: npm run tauri -- ios build --target aarch64-sim
 
-      - name: Upload iOS app
+      - name: Upload iOS simulator app
         uses: actions/upload-artifact@v4
         with:
           name: ios-app
           path: src-tauri/gen/apple/build/**/*.app
+          if-no-files-found: warn
+
+      - name: Build iPhone arm64 app (unsigned)
+        run: |
+          set -e
+          cd src-tauri/gen/apple
+          PROJ=$(ls -d *.xcodeproj | head -1)
+          SCHEME=$(xcodebuild -list -project "$PROJ" | sed -n '/Schemes:/,$p' | sed '1d' | awk 'NF{print $1; exit}')
+          echo "project=$PROJ scheme=$SCHEME"
+          xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration release -sdk iphoneos \
+            -derivedDataPath "$PWD/build-device" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          APP=$(find src-tauri/gen/apple/build-device/Build/Products/release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "app=$APP"
+          test -n "$APP"
+          rm -rf dist-ipa && mkdir -p dist-ipa/Payload dist
+          cp -R "$APP" dist-ipa/Payload/
+          (cd dist-ipa && ditto -c -k --keepParent Payload "../dist/Gomoku.Calculator_${V}_ios-unsigned.ipa")
+          ls -lh dist
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: dist/*.ipa
           if-no-files-found: warn
 
   # ---------------- Attach mobile assets to the same GitHub Release ----------------
@@ -226,12 +296,19 @@ jobs:
           name: android-apk
           path: dist/android
 
-      - name: Download iOS artifact
+      - name: Download iOS simulator artifact
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: ios-app
           path: dist/ios
+
+      - name: Download iOS IPA artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: ios-ipa
+          path: dist/ipa
 
       - name: Collect assets
         run: |
@@ -240,6 +317,8 @@ jobs:
           echo "VERSION=$V" >> "$GITHUB_ENV"
           APK=$(find dist/android -name '*.apk' | head -1)
           if [ -n "$APK" ]; then mv "$APK" dist/; fi
+          IPA=$(find dist/ipa -name '*.ipa' | head -1 || true)
+          if [ -n "$IPA" ]; then mv "$IPA" dist/; fi
           APP=$(find dist/ios -maxdepth 4 -name '*.app' | head -1 || true)
           if [ -n "$APP" ]; then
             cp -R "$APP" dist/
@@ -260,4 +339,4 @@ jobs:
           done
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Gomoku Calculator $TAG" --notes "Automated release"
           ls dist
-          gh release upload "$TAG" dist/*.apk dist/*.zip --clobber
+          gh release upload "$TAG" dist/*.apk dist/*.ipa dist/*.zip --clobber
