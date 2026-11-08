@@ -171,6 +171,15 @@ jobs:
       - name: Init Android project
         run: npm run tauri -- android init --ci --skip-targets-install
 
+      - name: Apply MainActivity safe-area patch
+        run: |
+          set -e
+          IDENT=$(node -p "require('./src-tauri/tauri.conf.json').identifier")
+          DIR="src-tauri/gen/android/app/src/main/java/$(echo "$IDENT" | tr '.' '/')"
+          test -f "$DIR/MainActivity.kt"
+          sed "s/__PACKAGE__/$IDENT/" src-tauri/mobile/android/MainActivity.kt > "$DIR/MainActivity.kt"
+          head -30 "$DIR/MainActivity.kt"
+
       - name: Generate Android launcher icons
         run: |
           python3 -m venv "$RUNNER_TEMP/icenv"
