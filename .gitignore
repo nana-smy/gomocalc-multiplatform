@@ -1,8 +1,8 @@
 # Tauri
 /src-tauri/target/
 /src-tauri/gen/schemas/
+/src-tauri/gen/android/
+/src-tauri/gen/apple/
 
-# Node (only needed for local `npx @tauri-apps/cli` icon generation)
+# Node
 node_modules/
-package-lock.json
-package.json

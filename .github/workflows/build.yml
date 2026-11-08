@@ -62,16 +62,18 @@ jobs:
           args: ${{ matrix.args }}
           tagName: v__VERSION__
           releaseName: 'Gomoku Calculator v__VERSION__'
-          releaseBody: 'Download the asset for your platform. Windows: **-setup.exe** (NSIS) / .msi. macOS: .dmg. Linux: .deb/.rpm/.AppImage. Android: **_universal.apk**. iOS: **_ios-simulator.app.zip** (simulator only, needs signing for a real device).'
+          releaseBody: 'Download the asset for your platform. Windows: **-setup.exe** (NSIS) / .msi. macOS: .dmg. Linux: .deb/.rpm/.AppImage. Android: **_universal.apk**. iOS: **_ios-simulator.app.zip** (simulator only; installing on a real iPhone requires Apple signing).'
           releaseDraft: false
           prerelease: false
 
-  # ---------------- Android (debug-signed APK, installable on devices) ----------------
+  # ---------------- Android (debug-signed APK, installable on devices/emulators) ----------------
   build-android:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      CI: true
     steps:
       - uses: actions/checkout@v4
 
@@ -99,6 +101,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
       - name: Setup Rust (Android targets)
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -110,14 +115,10 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Init Android project
-        run: npx @tauri-apps/cli@2 android init --ci --skip-targets-install
-        env:
-          CI: true
+        run: npm run tauri -- android init --ci --skip-targets-install
 
       - name: Build Android APK (universal, debug-signed)
-        run: npx @tauri-apps/cli@2 android build --apk --debug
-        env:
-          CI: true
+        run: npm run tauri -- android build --apk --debug
 
       - name: Verify APK signature
         run: |
@@ -150,6 +151,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
       - name: Setup Rust (iOS targets)
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -161,10 +165,10 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Init iOS project
-        run: npx @tauri-apps/cli@2 ios init --ci --skip-targets-install
+        run: npm run tauri -- ios init --ci --skip-targets-install
 
       - name: Build iOS simulator app (unsigned)
-        run: npx @tauri-apps/cli@2 ios build --target aarch64-sim
+        run: npm run tauri -- ios build --target aarch64-sim
 
       - name: Upload iOS app
         uses: actions/upload-artifact@v4
