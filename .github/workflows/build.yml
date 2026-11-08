@@ -138,6 +138,11 @@ jobs:
       - name: Init Android project
         run: npm run tauri -- android init --ci --skip-targets-install
 
+      - name: Generate Android launcher icons
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check pillow
+          python3 src-tauri/icons/android/gen_android_icons.py src-tauri/gen/android/app/src/main/res
+
       - name: Build Android APK (release, arm64)
         run: npm run tauri -- android build --apk --target aarch64
 
