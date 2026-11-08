@@ -218,9 +218,13 @@ jobs:
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "VERSION=$V" >> "$GITHUB_ENV"
           APK=$(find dist/android -name '*.apk' | head -1)
-          if [ -n "$APK" ]; then mv "$APK" "dist/"; fi
+          if [ -n "$APK" ]; then mv "$APK" dist/; fi
           APP=$(find dist/ios -maxdepth 4 -name '*.app' | head -1 || true)
-          if [ -n "$APP" ]; then (cd dist && zip -qry "Gomoku.Calculator_${V}_ios-simulator.app.zip" "../$APP"); fi
+          if [ -n "$APP" ]; then
+            cp -R "$APP" dist/
+            (cd dist && zip -qry "Gomoku.Calculator_${V}_ios-simulator.app.zip" *.app)
+            rm -rf dist/*.app
+          fi
           ls -la dist
 
       - name: Upload mobile assets to release
