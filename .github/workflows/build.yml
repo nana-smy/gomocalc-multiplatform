@@ -173,8 +173,9 @@ jobs:
 
       - name: Generate Android launcher icons
         run: |
-          python3 -m pip install --quiet --disable-pip-version-check pillow
-          python3 src-tauri/icons/android/gen_android_icons.py src-tauri/gen/android/app/src/main/res
+          python3 -m venv "$RUNNER_TEMP/icenv"
+          "$RUNNER_TEMP/icenv/bin/python" -m pip install --quiet --disable-pip-version-check pillow
+          "$RUNNER_TEMP/icenv/bin/python" src-tauri/icons/android/gen_android_icons.py src-tauri/gen/android/app/src/main/res
 
       - name: Build Android APK (release, arm64)
         run: npm run tauri -- android build --apk --target aarch64
@@ -235,8 +236,9 @@ jobs:
 
       - name: Generate iOS app icons
         run: |
-          python3 -m pip install --quiet --disable-pip-version-check pillow
-          python3 src-tauri/icons/ios/gen_ios_icons.py src-tauri/gen/apple
+          python3 -m venv "$RUNNER_TEMP/icenv"
+          "$RUNNER_TEMP/icenv/bin/python" -m pip install --quiet --disable-pip-version-check pillow
+          "$RUNNER_TEMP/icenv/bin/python" src-tauri/icons/ios/gen_ios_icons.py src-tauri/gen/apple
 
       - name: Build iOS simulator app (unsigned)
         run: npm run tauri -- ios build --target aarch64-sim
