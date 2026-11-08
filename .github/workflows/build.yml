@@ -92,7 +92,6 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           SDKMANAGER="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
-          echo "using $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
@@ -218,15 +217,11 @@ jobs:
           set -e
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "VERSION=$V" >> "$GITHUB_ENV"
-          cd dist/android
-          cp "$(find . -name '*.apk' | head -1)" "$(find . -name '*.apk' | head -1 | xargs basename)"
-          mv "$(find . -name '*.apk' | head -1 | xargs basename)" ..
-          cd ../ios
-          APP=$(find . -maxdepth 4 -name '*.app' | head -1 || true)
-          if [ -n "$APP" ]; then
-            zip -qry "../Gomoku.Calculator_${V}_ios-simulator.app.zip" "$APP"
-          fi
-          ls -la ..
+          APK=$(find dist/android -name '*.apk' | head -1)
+          if [ -n "$APK" ]; then mv "$APK" "dist/"; fi
+          APP=$(find dist/ios -maxdepth 4 -name '*.app' | head -1 || true)
+          if [ -n "$APP" ]; then (cd dist && zip -qry "Gomoku.Calculator_${V}_ios-simulator.app.zip" "../$APP"); fi
+          ls -la dist
 
       - name: Upload mobile assets to release
         env:
@@ -240,4 +235,5 @@ jobs:
           done
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Gomoku Calculator $TAG" --notes "Automated release"
           gh release delete-asset "$TAG" "Gomoku.Calculator_${V}_universal.apk" --yes 2>/dev/null || true
+          ls dist
           gh release upload "$TAG" dist/*.apk dist/*.zip --clobber
