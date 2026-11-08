@@ -241,7 +241,7 @@ jobs:
           "$RUNNER_TEMP/icenv/bin/python" src-tauri/icons/ios/gen_ios_icons.py src-tauri/gen/apple
 
       - name: Build iOS simulator app (unsigned)
-        run: npm run tauri -- ios build --target aarch64-sim
+        run: npm run tauri -- ios build --target aarch64-sim --no-sign
 
       - name: Upload iOS simulator app
         uses: actions/upload-artifact@v4
@@ -251,28 +251,25 @@ jobs:
           if-no-files-found: warn
 
       - name: Build iPhone arm64 app (unsigned)
-        run: |
-          set -e
-          cd src-tauri/gen/apple
-          PROJ=$(ls -d *.xcodeproj | head -1)
-          SCHEME=$(xcodebuild -list -project "$PROJ" | sed -n '/Schemes:/,$p' | sed '1d' | awk 'NF{print $1; exit}')
-          echo "project=$PROJ scheme=$SCHEME"
-          xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration release -sdk iphoneos \
-            -derivedDataPath "$PWD/build-device" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            build
+        run: npm run tauri -- ios build --target aarch64 --no-sign
 
       - name: Package unsigned IPA
         run: |
           set -e
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          APP=$(find src-tauri/gen/apple/build-device/Build/Products/release-iphoneos -maxdepth 1 -name '*.app' | head -1)
-          echo "app=$APP"
-          test -n "$APP"
-          rm -rf dist-ipa && mkdir -p dist-ipa/Payload dist
-          cp -R "$APP" dist-ipa/Payload/
-          (cd dist-ipa && ditto -c -k --keepParent Payload "../dist/Gomoku.Calculator_${V}_ios-unsigned.ipa")
+          mkdir -p dist
+          IPA=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1 || true)
+          if [ -n "$IPA" ]; then
+            echo "using CLI ipa: $IPA"
+            cp "$IPA" "dist/Gomoku.Calculator_${V}_ios-unsigned.ipa"
+          else
+            APP=$(find src-tauri/gen/apple/build -path '*release-iphoneos*' -name '*.app' | head -1 || true)
+            echo "packaging app: $APP"
+            test -n "$APP"
+            rm -rf dist-ipa && mkdir -p dist-ipa/Payload
+            cp -R "$APP" dist-ipa/Payload/
+            (cd dist-ipa && ditto -c -k --keepParent Payload "../dist/Gomoku.Calculator_${V}_ios-unsigned.ipa")
+          fi
           ls -lh dist
 
       - name: Upload IPA
