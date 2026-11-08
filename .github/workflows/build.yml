@@ -8,6 +8,10 @@ on:
       - 'v*'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # ---------------- Desktop: Windows / macOS (x2) / Linux ----------------
   build-desktop:
@@ -58,13 +62,16 @@ jobs:
           args: ${{ matrix.args }}
           tagName: v__VERSION__
           releaseName: 'Gomoku Calculator v__VERSION__'
-          releaseBody: 'Download the asset for your platform. Windows: **-setup.exe** (NSIS). macOS: .dmg. Linux: .deb/.rpm/.AppImage. Android: .apk. iOS: .ipa (unsigned/simulator).'
+          releaseBody: 'Download the asset for your platform. Windows: **-setup.exe** (NSIS) / .msi. macOS: .dmg. Linux: .deb/.rpm/.AppImage. Android: **_universal.apk**. iOS: **_ios-simulator.app.zip** (simulator only, needs signing for a real device).'
           releaseDraft: false
           prerelease: false
 
-  # ---------------- Android ----------------
+  # ---------------- Android (debug-signed APK, installable on devices) ----------------
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -107,19 +114,34 @@ jobs:
         env:
           CI: true
 
-      - name: Build Android APK (debug, signed with debug key)
+      - name: Build Android APK (universal, debug-signed)
         run: npx @tauri-apps/cli@2 android build --apk --debug
+        env:
+          CI: true
+
+      - name: Verify APK signature
+        run: |
+          set -e
+          APK=$(find src-tauri/gen/android -name '*.apk' | head -1)
+          echo "APK: $APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "${BT}apksigner" verify --print-certs "$APK" | head -5
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-          if-no-files-found: warn
+          if-no-files-found: error
 
-  # ---------------- iOS (macOS runner only) ----------------
+  # ---------------- iOS simulator build (macOS runner only, unsigned) ----------------
   build-ios:
     runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      CI: true
     steps:
       - uses: actions/checkout@v4
 
@@ -140,17 +162,64 @@ jobs:
 
       - name: Init iOS project
         run: npx @tauri-apps/cli@2 ios init --ci --skip-targets-install
-        env:
-          CI: true
 
       - name: Build iOS simulator app (unsigned)
-        run: npx @tauri-apps/cli@2 ios build --target aarch64-apple-ios-sim
+        run: npx @tauri-apps/cli@2 ios build --target aarch64-sim
 
-      - name: Upload iOS simulator app
+      - name: Upload iOS app
         uses: actions/upload-artifact@v4
         with:
-          name: ios-simulator-app
-          path: |
-            src-tauri/gen/apple/build/**/*.app
-            src-tauri/gen/apple/build/**/*.ipa
+          name: ios-app
+          path: src-tauri/gen/apple/build/**/*.app
           if-no-files-found: warn
+
+  # ---------------- Attach mobile assets to the same GitHub Release ----------------
+  publish-mobile:
+    needs: [build-desktop, build-android, build-ios]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: dist/android
+
+      - name: Download iOS artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: ios-app
+          path: dist/ios
+
+      - name: Collect assets
+        run: |
+          set -e
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          cd dist/android
+          APK=$(find . -name '*.apk' | head -1)
+          cp "$APK" "../Gomoku.Calculator_${V}_universal.apk"
+          cd ../ios
+          APP=$(find . -maxdepth 4 -name '*.app' | head -1 || true)
+          if [ -n "$APP" ]; then
+            zip -qry "../Gomoku.Calculator_${V}_ios-simulator.app.zip" "$APP"
+          fi
+          ls -la ..
+
+      - name: Upload mobile assets to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="v$VERSION"
+          for i in 1 2 3 4 5 6; do
+            gh release view "$TAG" >/dev/null 2>&1 && break
+            sleep 20
+          done
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Gomoku Calculator $TAG" --notes "Automated release"
+          gh release upload "$TAG" dist/*.apk dist/*.zip --clobber
