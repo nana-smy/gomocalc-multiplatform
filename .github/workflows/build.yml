@@ -86,17 +86,33 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK / NDK
+      - name: Locate Android SDK
         run: |
           set -e
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          SDKMANAGER="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0"
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "$(dirname "$SDKM")" >> "$GITHUB_PATH"
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+
+      - name: Cache NDK and Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-ndk-27.0.12077973-gradle-v1-${{ runner.os }}
+
+      - name: Install missing SDK pieces (NDK / platform / build-tools)
+        run: |
+          set -e
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          [ -d "$ANDROID_HOME/ndk/27.0.12077973" ] || "$SDKM" --install "ndk;27.0.12077973"
+          [ -d "$ANDROID_HOME/platforms/android-34" ] || "$SDKM" --install "platforms;android-34"
+          [ -d "$ANDROID_HOME/build-tools/34.0.0" ] || "$SDKM" --install "build-tools;34.0.0"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -238,6 +254,5 @@ jobs:
             sleep 20
           done
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Gomoku Calculator $TAG" --notes "Automated release"
-          gh release delete-asset "$TAG" "Gomoku.Calculator_${V}_universal.apk" --yes 2>/dev/null || true
           ls dist
           gh release upload "$TAG" dist/*.apk dist/*.zip --clobber

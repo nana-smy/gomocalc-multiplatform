@@ -22,8 +22,31 @@
 	<link href="/js/about.dc8c625a.js" rel="prefetch">
 	<link href="/js/app.59050e49.js" rel="preload" as="script">
 	<link href="/js/chunk-vendors.cb794552.js" rel="preload" as="script">
-	<link href="/js/serviceWorker.js" rel="preload" as="script">
-	<script src="/js/serviceWorker.js"></script>
+	<script>
+		// 桌面 / 移动端内置资源不需要 Service Worker：sw.js 会请求
+		// ./Version/SOURCE_FILES.json（本仓库没有此文件），拿到的响应是 index.html，
+		// response.json() 于是报 "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON"。
+		// eslint-disable-next-line no-var
+		var __inTauri = !!window.__TAURI_INTERNALS__ ||
+			location.protocol === 'tauri:' ||
+			/(^|.)tauri\.localhost$/.test(location.hostname)
+		if (__inTauri) {
+			// 清理旧版本安装里可能残留的 Service Worker，避免它继续接管请求
+			if ('serviceWorker' in navigator) {
+				navigator.serviceWorker.getRegistrations()
+					.then(function (rs) { rs.forEach(function (r) { r.unregister() }) })
+					.catch(function () {})
+			}
+			window.serviceWorker = window.serviceWorker || {
+				registerServiceWorker: function () {},
+				removeServiceWorker: function () { return Promise.resolve() },
+				updateServiceWorker: function () { return Promise.resolve() },
+				postMessage: function () { return Promise.resolve() }
+			}
+		} else {
+			document.write('<script src="/js/serviceWorker.js"><\/script>')
+		}
+	</script>
 </head>
 
 <body><noscript><strong>We're sorry but Gomoku Calculator doesn't work properly without JavaScript enabled. Please enable it to continue.</strong></noscript>
@@ -41,4 +64,5 @@
 	<script src="/js/chunk-vendors.cb794552.js"></script>
 	<script src="/js/app.59050e49.js"></script>
 </body>
+
 </html>
