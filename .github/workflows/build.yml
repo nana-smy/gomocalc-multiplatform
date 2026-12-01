@@ -64,7 +64,7 @@ jobs:
         with:
           args: ${{ matrix.args }}
           tagName: v__VERSION__
-          releaseName: 'Gomoku Calculator v__VERSION__'
+          releaseName: 'v__VERSION__'
           releaseBody: 'Pick the asset for your platform. **Windows**: `-setup.exe` (installer) / `.msi`, or `portable-x64.zip` (no install, unzip and run). **macOS**: `.dmg`. **Linux**: `.deb` / `.rpm` / `.AppImage`. **Android (arm64)**: `_arm64.apk`. **iOS**: `_ios-unsigned.ipa` (arm64 device build, unsigned — sign it yourself) and `_ios-simulator.app.zip` (simulator only).'
           releaseDraft: false
           prerelease: false
@@ -352,6 +352,6 @@ jobs:
             gh release view "$TAG" >/dev/null 2>&1 && break
             sleep 20
           done
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Gomoku Calculator $TAG" --notes "Automated release"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Automated release"
           ls dist
           gh release upload "$TAG" dist/*.apk dist/*.ipa dist/*.zip --clobber
