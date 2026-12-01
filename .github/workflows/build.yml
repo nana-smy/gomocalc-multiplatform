@@ -166,7 +166,9 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Decode signing keystore
-        run: base64 -d signing/gomoku-release.keystore.b64 > "$RUNNER_TEMP/gomoku.keystore"
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gomoku.keystore"
 
       - name: Init Android project
         run: npm run tauri -- android init --ci --skip-targets-install
@@ -190,6 +192,10 @@ jobs:
         run: npm run tauri -- android build --apk --target aarch64
 
       - name: Sign and verify APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -e
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
@@ -199,7 +205,8 @@ jobs:
           mkdir -p dist
           "${BT}zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
           "${BT}apksigner" sign --ks "$RUNNER_TEMP/gomoku.keystore" \
-            --ks-pass pass:gomoku2026 --key-pass pass:gomoku2026 --ks-key-alias gomoku \
+            --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --out "dist/Gomoku.Calculator_${V}_arm64.apk" "$RUNNER_TEMP/aligned.apk"
           "${BT}apksigner" verify --print-certs "dist/Gomoku.Calculator_${V}_arm64.apk" | head -5
           ls -lh dist
